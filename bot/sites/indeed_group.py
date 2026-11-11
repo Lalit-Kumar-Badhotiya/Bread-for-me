@@ -16,7 +16,7 @@ External apply flows (company ATS) are flagged needs_you, never chased.
 import re
 
 from ..scorer import score_job
-from .base import BaseSiteBot, Page, posted_date_from_text
+from .base import BaseSiteBot, Page, LOGIN_URL_RX, posted_date_from_text
 
 
 class IndeedGroupBot(BaseSiteBot):
@@ -244,6 +244,31 @@ class IndeedGroupBot(BaseSiteBot):
 class IndeedBot(IndeedGroupBot):
     name = "indeed"
     home = "https://in.indeed.com"
+
+    def logged_in_signal(self, page: Page) -> bool | None:
+        """Strict for indeed: login counts only with POSITIVE account
+        evidence. The group default (absence of Sign-in text) false-matched
+        indeed's email-first auth screens ('Continue with Google/Apple' has
+        no 'Sign in' text) and Cloudflare interstitials, saving dead
+        sessions twice on Nov 11. False only when clearly logged out;
+        None keeps the login wait going."""
+        try:
+            url = page.url or ""
+            if "indeed.com" not in url:
+                return None                  # off-site tab — cannot judge
+            if LOGIN_URL_RX.search(url):
+                return False                 # auth flow still in progress
+            signin = page.locator("a:has-text('Sign in')").count() \
+                + page.locator("button:has-text('Sign in')").count()
+            if signin:
+                return False                 # sign-in affordance still showing
+            acct = page.locator(
+                "button[aria-label*='ccount' i], a[href*='profile.indeed.com']"
+            ).count()
+            return True if acct else None    # no account evidence — keep waiting
+        except Exception:
+            return None
+
 
     CARD_ANCHOR_SEL = 'a[data-jk], a[href*="viewjob"], a[href*="/cmp/"]'
     GATHER_JS = """
