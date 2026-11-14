@@ -62,6 +62,28 @@ class AppliedTodayTests(unittest.TestCase):
         self.assertEqual(self.t.applied_today("naukri"), 0)
         self.assertEqual(self.t.applied_today(None), 0)
 
+    def test_harvest_must_not_restamp_applied_rows(self):
+        """A re-harvested card whose row is already 'applied' must not touch
+        the row — re-stamping updated_at made old confirmed applies look
+        like today's and falsely consumed the cap (2026-11-14: indeed read
+        25/25 and naukri 15/25 before either applied anything)."""
+        jid = self._row("froz1", "confirmed: you've applied", source="indeed")
+        self.t.con.execute("UPDATE jobs SET updated_at='2026-11-10T09:00:00' "
+                           "WHERE id=?", (jid,))
+        self.t.con.commit()
+        self.t.upsert_job(source="indeed", source_job_id="froz1",
+                          url="https://x/froz1", title="froz1",
+                          company="Co froz1", location="Pune",
+                          description="new desc", posted_date="2026-11-13")
+        row = self.t.con.execute(
+            "SELECT status, status_note, updated_at, description "
+            "FROM jobs WHERE id=?", (jid,)).fetchone()
+        self.assertEqual(row["status"], "applied")
+        self.assertEqual(row["status_note"], "confirmed: you've applied")
+        self.assertEqual(row["updated_at"], "2026-11-10T09:00:00")
+        self.assertEqual(row["description"], "d")   # untouched
+        self.assertEqual(self.t.applied_today("indeed"), 0)
+
 
 class RetryRowsTests(unittest.TestCase):
     def setUp(self):

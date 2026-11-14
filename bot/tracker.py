@@ -127,6 +127,15 @@ class Tracker:
                       score, score_reasons):
         """Non-destructive update: never overwrite a good value with a worse
         or empty one (harvest variance can blank posted_date/description)."""
+        row = self.con.execute(
+            "SELECT status FROM jobs WHERE id=?", (jid,)).fetchone()
+        if row and row["status"] == "applied":
+            # Frozen: a finished application must never be re-stamped by a
+            # later harvest — the day meter counts confirmed rows by
+            # updated_at, and re-stamping old applies as "today" falsely
+            # consumes the daily cap (indeed 25/15 naukri poisoned on
+            # 2026-11-14 before any apply of the day).
+            return
         self.con.execute(
             """UPDATE jobs SET
                    source_job_id=COALESCE(?,source_job_id),
