@@ -41,6 +41,10 @@ class IndeedGroupBot(BaseSiteBot):
         '#viewJobHeaderFooterApplyButton',      # simplyhired
     )
     EXTERNAL_APPLY_GUARD = True
+    # Settle time after the job page's domcontentloaded before the detail
+    # gate reads it. Indeed's JD is server-rendered (900ms is plenty); the
+    # Chakra/React pages (simplyhired/glassdoor) hydrate slower.
+    DETAIL_SETTLE_MS = 2500
     # this group's apply flows legitimately hop to indeed's own hosted form
     # (smartapply.indeed.com) — accept it and follow the new tab
     ALLOWED_APPLY_FAMILIES = ("indeed.com",)
@@ -159,7 +163,7 @@ class IndeedGroupBot(BaseSiteBot):
     def apply_job(self, page: Page, job) -> tuple[str, str, str]:
         url = job["url"]
         page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(self.DETAIL_SETTLE_MS)
         gate = self.detail_gate(page, job)
         if gate:
             return gate
@@ -180,7 +184,7 @@ class IndeedGroupBot(BaseSiteBot):
                 role_rx=re.compile(r"^(apply now|quick apply|apply)$", re.I))
             if apply_loc:
                 break
-            page.wait_for_timeout(2500)
+            page.wait_for_timeout(1500)
         if not apply_loc:
             return ("needs_you", "no apply button", self.safe_shot(page, f"noapply_{job['id']}"))
         result = self.wizard(page, job["id"], apply_loc)
@@ -244,6 +248,7 @@ class IndeedGroupBot(BaseSiteBot):
 class IndeedBot(IndeedGroupBot):
     name = "indeed"
     home = "https://in.indeed.com"
+    DETAIL_SETTLE_MS = 1500    # server-rendered JDs; 2.5s × 800 checks = ~14min
 
     def logged_in_signal(self, page: Page) -> bool | None:
         """Strict for indeed: login counts only with POSITIVE account

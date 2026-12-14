@@ -26,6 +26,9 @@ run:
   interactive_learning: true  # wizard stuck on an unknown screening question? ask
                               # in the terminal, save it to answers.yaml, retry once
                               # (disable per-run with --no-learn for unattended runs)
+  screenshot_skips: false     # don't PNG every experience/skills/dead rejection —
+                              # 800+ shots per day cost minutes and disk; the
+                              # status_note already carries the reason
   external_autofill: true     # apply flows that hop to a company ATS (lever,
                               # greenhouse, zohorecruit, workday, darwinbox,
                               # google-forms, ...) or any page carrying a real
@@ -34,8 +37,8 @@ run:
                               # Un-fillable ones still park with the reason.
 
 pacing:
-  min_action_delay_sec: 4   # human-like random pauses between form actions
-  max_action_delay_sec: 10
+  min_action_delay_sec: 2   # human-like random pauses between form actions
+  max_action_delay_sec: 4   # (4-10 wasted ~2h/day on rejected listings, 2026-12-14)
 
 limits:
   daily_total_cap: 40       # all sites combined (10 per enabled site, 2026-12-13)
@@ -45,7 +48,10 @@ limits:
   captcha_manual_wait_min: 5 # how long to wait while YOU click "Verify you
                              # are human" (Cloudflare) in the open window
   per_job_budget_sec: 300   # one apply flow may never exceed this wall-clock time
-  apply_chunk_size: 8       # process jobs in chunks; the browser is reopened between chunks
+  apply_chunk_size: 30      # process jobs in chunks; the browser is reopened between chunks
+  apply_scan_buffer: 30     # scan ahead N candidates per session — most are
+                            # rejected on the detail page, so a 10-app quota
+                            # used to recycle the browser every 8-10 checks
   validate_after_fetch: 8   # after fetch, sweep this many top queue rows for dead listings (0=off)
   circuit_breaker_streak: 3 # stop a run after N consecutive needs_you/failed jobs (0=off)
 

@@ -251,8 +251,8 @@ class BaseSiteBot:
 
     def human_pause(self, lo=None, hi=None):
         p = self.settings.get("pacing", {}) or {}
-        lo = float(lo if lo is not None else p.get("min_action_delay_sec", 4))
-        hi = float(hi if hi is not None else p.get("max_action_delay_sec", 10))
+        lo = float(lo if lo is not None else p.get("min_action_delay_sec", 2))
+        hi = float(hi if hi is not None else p.get("max_action_delay_sec", 4))
         time.sleep(random.uniform(lo, hi))
 
     # ========================================================= status/audit
@@ -269,6 +269,14 @@ class BaseSiteBot:
             return self.shot(page, tag)
         except Exception:
             return ""
+
+    def gate_shot(self, page: Page, tag: str) -> str:
+        """Screenshots for the detail gate's routine REJECTIONS (dead page,
+        experienced posting, missing skills). Off by default: a full day can
+        reject 800+ candidates and the PNG writes alone cost minutes."""
+        if not (self.settings.get("run", {}) or {}).get("screenshot_skips", False):
+            return ""
+        return self.safe_shot(page, tag)
 
     def safe_html(self, page: Page, tag: str) -> str:
         """Save the rendered DOM next to the screenshots — offline debugging
@@ -315,7 +323,12 @@ class BaseSiteBot:
             self.notify.send(f"[{self.name}] no quota left today "
                              f"(applied today: {self.tracker.applied_today(self.name)}/{self.daily_cap})")
             return 0
-        jobs = self.tracker.queued(source=self.name, limit=quota)
+        # A browser session outlives the visible quota: most candidates are
+        # rejected on the detail page, and recycling the browser every
+        # `quota` checks was pure overhead (120 relaunches on 2026-12-14).
+        scan = int((self.settings.get("limits", {}) or {}).get(
+            "apply_scan_buffer", 0) or 0)
+        jobs = self.tracker.queued(source=self.name, limit=max(quota, scan))
         self.notify.send(f"[{self.name}] apply run: {len(jobs)} queued, quota {quota}")
         done = 0
         streak = 0
@@ -382,7 +395,13 @@ class BaseSiteBot:
                     "run", f"[{self.name}] circuit breaker tripped after "
                            f"{streak} consecutive non-applies")
                 break
-            self.human_pause()
+            if status == "skipped":
+                # rejected listings have no session to protect — a short
+                # breath is enough; only real form interactions get the
+                # full human pacing above
+                self.human_pause(1.0, 2.0)
+            else:
+                self.human_pause()
         self.notify.send(f"[{self.name}] apply run finished: {done} processed "
                          f"(applied today: {self.tracker.applied_today(self.name)})")
         return done
@@ -704,7 +723,7 @@ class BaseSiteBot:
             return None
         try:
             page.goto(self.home, wait_until="domcontentloaded", timeout=45000)
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(1000)
         except Exception:
             return None
         try:
@@ -758,7 +777,7 @@ class BaseSiteBot:
         for job in rows:
             try:
                 page.goto(job["url"], wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(2200)
+                page.wait_for_timeout(800)
                 text = self._page_text(page)
                 reason = self._dead_listing(page, text)
                 if reason:
@@ -1563,11 +1582,11 @@ class BaseSiteBot:
         # dead/expired listings must not be judged by their 404 chrome
         dead = self._dead_listing(page, text)
         if dead:
-            return ("skipped", dead, self.safe_shot(page, f"dead_{job['id']}"))
+            return ("skipped", dead, self.gate_shot(page, f"dead_{job['id']}"))
         from ..scorer import detail_verdict
         ok, why = detail_verdict(text, self.targets)
         if not ok:
-            return ("skipped", why, self.safe_shot(page, f"exp_{job['id']}"))
+            return ("skipped", why, self.gate_shot(page, f"exp_{job['id']}"))
         return None
 
     def apply_job(self, page: Page, job) -> tuple[str, str, str]:
