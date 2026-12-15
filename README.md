@@ -1,3 +1,4 @@
+
 # Bread-for-me — Job Application Workflow (₹0, local, human-in-the-loop)
 
 Automated job-application assistants for Naukri (the volume engine) and the
